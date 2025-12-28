@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>オセロゲーム - アニメーション付き</title>
+  <style>
+    /* CSSスタイルは変更なし */
+    body {
+      text-align: center;
+      font-family: 'Inter', 'Arial', sans-serif; /* フォント変更 */
+      background-color: #f0f8f0; /* 背景色変更 */
+      margin: 0;
+      padding: 20px; /* 全体にパディング追加 */
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    h1 {
+      margin-top: 0;
+      color: #333; /* 見出しの色 */
+    }
+    #game-container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: 100%;
+        max-width: 600px; /* 最大幅設定 */
+    }
+    #controls {
+      margin: 15px 0; /* 上下のマージン調整 */
+      display: flex;
+      flex-wrap: wrap; /* 折り返し */
+      justify-content: center;
+      gap: 10px; /* コントロール間の隙間 */
+      align-items: center; /* 垂直方向中央揃え */
+    }
+    #controls label, #controls select, #controls button {
+        margin: 5px; /* 各要素のマージン */
+    }
+    #controls select, #controls button {
+        padding: 8px 15px; /* パディング */
+        border-radius: 8px; /* 角丸 */
+        border: 1px solid #ccc;
+        cursor: pointer;
+        transition: background-color 0.3s, box-shadow 0.3s;
+    }
+     #controls button {
+        background-color: #4CAF50; /* ボタン色 */
+        color: white;
+        border: none;
+     }
+     #controls button:hover {
+        background-color: #45a049;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+     }
+     #controls select {
+         background-color: white;
+     }
+
+    #board {
+      margin: 20px auto;
+      display: grid;
+      grid-template-columns: repeat(8, minmax(40px, 1fr)); /* レスポンシブ対応 */
+      grid-template-rows: repeat(8, minmax(40px, 1fr)); /* レスポンシブ対応 */
+      gap: 2px;
+      width: 90%; /* 幅を%指定 */
+      max-width: 420px; /* 最大幅 */
+      aspect-ratio: 1 / 1; /* 正方形を維持 */
+      background-color: #006400; /* ボード背景色変更 */
+      padding: 5px; /* ボード内側のパディング */
+      border-radius: 10px; /* ボードの角丸 */
+      box-shadow: 0 4px 8px rgba(0,0,0,0.2); /* 影 */
+    }
+    .cell {
+      background-color: #008000; /* セルの色 */
+      border: 1px solid #004d00; /* 境界線 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      position: relative;
+      transition: box-shadow 0.3s ease;
+      border-radius: 4px; /* セルの角丸 */
+      overflow: hidden; /* アニメーション用 */
+    }
+    /* コンピュータの最後の手の強調 */
+    .highlight {
+      box-shadow: 0 0 10px 5px rgba(255, 152, 0, 0.7);
+      z-index: 1; /* 他の要素より手前に */
+    }
+    .piece {
+      width: 80%; /* セルに対する割合 */
+      height: 80%;
+      border-radius: 50%;
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.2); /* 立体感 */
+      transition: transform 0.3s ease-out; /* 配置時のアニメーション用 */
+      /* アニメーション中のバックフェイス非表示（裏側が見えないように） */
+      backface-visibility: hidden;
+    }
+    .black {
+      background: radial-gradient(circle at 30% 30%, #555, #000); /* グラデーション */
+    }
+    .white {
+      background: radial-gradient(circle at 70% 70%, #fff, #ccc); /* グラデーション */
+    }
+
+    /* --- アニメーション --- */
+    .piece.placing {
+      animation: placePiece 0.3s ease-out forwards;
+    }
+    @keyframes placePiece {
+      from { transform: scale(0); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .piece.flipping-b2w {
+        animation: flipToWhite 0.6s ease-in-out forwards;
+    }
+    .piece.flipping-w2b {
+        animation: flipToBlack 0.6s ease-in-out forwards;
+    }
+
+    @keyframes flipToWhite {
+        0% { transform: rotateY(0deg); background: radial-gradient(circle at 30% 30%, #555, #000); }
+        50% { transform: rotateY(90deg); background: radial-gradient(circle at 30% 30%, #555, #000); }
+        50.1% { transform: rotateY(-90deg); background: radial-gradient(circle at 70% 70%, #fff, #ccc); } /* 色変更のタイミングと回転方向 */
+        100% { transform: rotateY(0deg); background: radial-gradient(circle at 70% 70%, #fff, #ccc); } /* 最終的に0度に戻す */
+    }
+    @keyframes flipToBlack {
+        0% { transform: rotateY(0deg); background: radial-gradient(circle at 70% 70%, #fff, #ccc); }
+        50% { transform: rotateY(90deg); background: radial-gradient(circle at 70% 70%, #fff, #ccc); }
+        50.1% { transform: rotateY(-90deg); background: radial-gradient(circle at 30% 30%, #555, #000); } /* 色変更のタイミングと回転方向 */
+        100% { transform: rotateY(0deg); background: radial-gradient(circle at 30% 30%, #555, #000); } /* 最終的に0度に戻す */
+    }
+    /* --- アニメーション終了 --- */
+
+    /* プレビュー駒用 */
+    .ghost-piece {
+      width: 80%;
+      height: 80%;
+      border-radius: 50%;
+      position: absolute;
+      top: 10%;
+      left: 10%;
+      opacity: 0.3;
+      pointer-events: none;
+      box-shadow: none; /* 影なし */
+    }
+    /* ヒント用スタイル */
+    .hint-flip {
+      box-shadow: inset 0 0 8px 3px rgba(255, 255, 0, 0.7); /* 少し変更 */
+      border-radius: 5px;
+      transition: box-shadow 0.2s ease;
+    }
+    #message-area { /* メッセージ表示領域 */
+      font-size: 1.1em; /* 少し大きく */
+      margin: 15px 0;
+      min-height: 1.5em; /* 高さを確保 */
+      font-weight: bold;
+      color: #333;
+    }
+    #score {
+      font-size: 1.1em;
+      margin: 10px 0;
+      color: #555;
+    }
+    /* オーバーレイ用スタイル */
+    #overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0, 0, 0, 0.6); /* 少し濃く */
+      z-index: 1000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      color: #fff;
+      font-size: 24px;
+      visibility: hidden;
+      opacity: 0; /* アニメーション用 */
+      transition: visibility 0s 0.3s, opacity 0.3s ease-in-out; /* フェードイン/アウト */
+    }
+    #overlay.visible { /* 表示状態 */
+        visibility: visible;
+        opacity: 1;
+        transition: visibility 0s 0s, opacity 0.3s ease-in-out;
+    }
+    /* ドットアニメーション */
+    .dot::after {
+      content: '';
+      display: inline-block;
+      width: 1em;
+      text-align: left;
+      animation: dots 1.5s steps(5, end) infinite; /* 少しゆっくり */
+    }
+    @keyframes dots {
+      0%   { content: ''; }
+      20%  { content: '.'; }
+      40%  { content: '..'; }
+      60%  { content: '...'; }
+      80%  { content: '....'; }
+      100% { content: '.....'; }
+    }
+    /* ゲーム終了メッセージ */
+    #game-over-message {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(0.8); /* 初期状態 */
+        background-color: rgba(0, 0, 0, 0.8);
+        color: white;
+        padding: 30px 40px;
+        border-radius: 15px;
+        z-index: 1100;
+        text-align: center;
+        visibility: hidden;
+        opacity: 0;
+        transition: visibility 0s 0.3s, opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
+    }
+    #game-over-message.visible {
+        visibility: visible;
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1); /* 表示アニメーション */
+        transition: visibility 0s 0s, opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
+    }
+    #game-over-message button {
+        margin-top: 20px;
+        padding: 10px 20px;
+        font-size: 1em;
+        cursor: pointer;
+        background-color: #4CAF50;
+        color: white;
+        border: none;
+        border-radius: 8px;
+    }
+    #game-over-message button:hover {
+        background-color: #45a049;
+    }
+
+    /* レスポンシブ対応 */
+    @media (max-width: 600px) {
+        #board {
+            width: 95%;
+            padding: 3px;
+            gap: 1px;
+        }
+        h1 {
+            font-size: 1.5em;
+        }
+        #controls {
+            gap: 5px;
+        }
+        #controls label, #controls select, #controls button {
+            font-size: 0.9em;
+            padding: 6px 10px;
+        }
+         #message-area, #score {
+             font-size: 1em;
+         }
+         #overlay {
+             font-size: 20px;
+         }
+         #game-over-message {
+             padding: 20px 30px;
+             width: 80%;
+         }
+    }
+  </style>
+</head>
+<body>
+  <h1>オセロゲーム</h1>
+
+  <div id="game-container">
+      <div id="controls">
+        <label for="gameMode">モード:</label>
+        <select id="gameMode">
+          <option value="pvp">プレイヤー対プレイヤー</option>
+          <option value="pvc" selected>プレイヤー対コンピュータ</option>
+        </select>
+        <label for="computerLevel">レベル:</label>
+        <select id="computerLevel">
+          <option value="1">簡単</option>
+          <option value="2">普通</option>
+          <option value="3">難しい</option>
+          <option value="4">超難しい</option>
+          <option value="5">神レベル</option>
+        </select>
+        <button id="startGame">ゲーム開始</button>
+        <button id="toggleHint">ヒント: OFF</button>
+      </div>
+
+      <div id="overlay">
+        <span class="dot">コンピュータ思考中</span>
+      </div>
+
+      <div id="game-over-message">
+        <p id="game-result-text"></p>
+        <button id="play-again-button">もう一度プレイ</button>
+      </div>
+
+      <p id="message-area"></p> <p id="score"></p>
+      <div id="board"></div>
+  </div>
+
+  <script>
+    const boardSize = 8;
+    let board = [];
+    let currentTurn = "B"; // "B": 黒, "W": 白
+    // ★★★ 変更点: 初期値を "pvc" に変更 ★★★
+    let gameMode = "pvc";
+    let computerLevel = 1;
+    let lastComputerMove = null;
+    let hintModeActive = false;
+    let isAnimating = false; // アニメーション中フラグ
+    let isGameOver = false; // ゲーム終了フラグ
+
+    // --- DOM要素 ---
+    const boardDiv = document.getElementById("board");
+    const messageArea = document.getElementById("message-area");
+    const scoreDiv = document.getElementById("score");
+    const overlay = document.getElementById("overlay");
+    const gameOverMessageDiv = document.getElementById("game-over-message");
+    const gameResultText = document.getElementById("game-result-text");
+    const playAgainButton = document.getElementById("play-again-button");
+    const startGameButton = document.getElementById("startGame");
+    const gameModeSelect = document.getElementById("gameMode");
+    const computerLevelSelect = document.getElementById("computerLevel");
+    const toggleHintButton = document.getElementById("toggleHint");
+
+    // --- 初期化 ---
+    function initBoard() {
+      board = Array(boardSize).fill(null).map(() => Array(boardSize).fill(null));
+      board[3][3] = "W";
+      board[3][4] = "B";
+      board[4][3] = "B";
+      board[4][4] = "W";
+      currentTurn = "B";
+      lastComputerMove = null;
+      isAnimating = false;
+      isGameOver = false;
+      hideGameOverMessage(); // ゲーム終了メッセージを隠す
+      // ゲーム開始時に選択されているモードとレベルを反映
+      gameMode = gameModeSelect.value;
+      computerLevel = computerLevelSelect.value;
+    }
+
+    // --- ボード描画 ---
+    function renderBoard() {
+      boardDiv.innerHTML = ""; // ボードをクリア
+      // 以前のハイライトをクリア
+      document.querySelectorAll('.highlight').forEach(cell => cell.classList.remove('highlight'));
+
+      for (let i = 0; i < boardSize; i++) {
+        for (let j = 0; j < boardSize; j++) {
+          const cellDiv = document.createElement("div");
+          cellDiv.classList.add("cell");
+          cellDiv.dataset.row = i;
+          cellDiv.dataset.col = j;
+          cellDiv.addEventListener("mousedown", onCellClick);
+          cellDiv.addEventListener("contextmenu", (e) => e.preventDefault());
+          cellDiv.addEventListener("mouseenter", onCellMouseEnter);
+          cellDiv.addEventListener("mouseleave", onCellMouseLeave);
+
+          if (board[i][j]) {
+            const piece = createPieceElement(board[i][j]);
+            cellDiv.appendChild(piece);
+          }
+
+          // コンピュータの最後の手をハイライト
+          if (lastComputerMove && i === lastComputerMove.row && j === lastComputerMove.col) {
+            cellDiv.classList.add("highlight");
+          }
+          boardDiv.appendChild(cellDiv);
+        }
+      }
+      updateMessage();
+      updateScore();
+    }
+
+    // --- 駒要素の作成 ---
+    function createPieceElement(player, isPlacing = false) {
+        const piece = document.createElement("div");
+        piece.classList.add("piece");
+        piece.classList.add(player === "B" ? "black" : "white");
+        if (isPlacing) {
+            piece.classList.add("placing"); // 配置アニメーション用クラス
+             // アニメーション後にクラスを削除
+            piece.addEventListener('animationend', (event) => {
+                // placePiece アニメーションの場合のみクラスを削除
+                if (event.animationName === 'placePiece') {
+                    piece.classList.remove('placing');
+                }
+            }, { once: true });
+        }
+        return piece;
+    }
+
+    // --- メッセージ・スコア更新 ---
+    function updateMessage(message = "") {
+        if (isGameOver) return; // ゲーム終了時は更新しない
+        if (message) {
+            messageArea.textContent = message;
+        } else {
+            let turnText = (currentTurn === "B") ? "黒 (プレイヤー)" : (gameMode === "pvc" ? "白 (コンピュータ)" : "白 (プレイヤー)");
+            messageArea.textContent = `${turnText} のターン`;
+        }
+    }
+
+    function updateScore() {
+      let blackCount = 0, whiteCount = 0;
+      board.forEach(row => row.forEach(cell => {
+        if (cell === "B") blackCount++;
+        if (cell === "W") whiteCount++;
+      }));
+      scoreDiv.textContent = `黒: ${blackCount}  白: ${whiteCount}`;
+      return { blackCount, whiteCount };
+    }
+
+    // --- セルクリック処理 ---
+    function onCellClick(e) {
+      // 左クリック(0)または右クリック(2)以外は無視
+      if (e.button !== 0 && e.button !== 2) return;
+
+      // デバッグログ: クリック時の状態を出力
+      // console.log(`Cell clicked: R${e.currentTarget.dataset.row} C${e.currentTarget.dataset.col}. isAnimating=${isAnimating}, isGameOver=${isGameOver}, currentTurn=${currentTurn}, gameMode=${gameMode}`);
+
+      if (isAnimating || isGameOver) {
+          // console.log("Click ignored: Animation or Game Over.");
+          return;
+      }
+      if (gameMode === "pvc" && currentTurn === "W") {
+          // console.log("Click ignored: AI's turn.");
+          return;
+      }
+
+      const row = parseInt(e.currentTarget.dataset.row);
+      const col = parseInt(e.currentTarget.dataset.col);
+
+      if (board[row][col] !== null) {
+          // console.log("Click ignored: Cell not empty.");
+          return; // すでに駒がある
+      }
+
+      const flips = getFlips(row, col, currentTurn);
+      // console.log("Flips calculated:", flips); // デバッグログ: 計算された裏返し対象
+
+      if (flips.length === 0) {
+          // console.log("Click ignored: No valid flips.");
+          updateMessage("そこには置けません！"); // 置けない場所にメッセージ
+          // 既存のメッセージをクリアするタイマーがあればキャンセル
+          if (window.messageClearTimer) clearTimeout(window.messageClearTimer);
+          window.messageClearTimer = setTimeout(() => {
+              updateMessage(); // 通常のメッセージに戻す
+              window.messageClearTimer = null;
+          } , 1500); // 1.5秒後に通常のメッセージに戻す
+          return;
+      }
+
+      // 最後のコンピュータのハイライトを消す
+      if(lastComputerMove) {
+          const lastMoveCell = boardDiv.querySelector(`.cell[data-row='${lastComputerMove.row}'][data-col='${lastComputerMove.col}']`);
+          if (lastMoveCell) lastMoveCell.classList.remove('highlight');
+          lastComputerMove = null; // ハイライトを消したらリセット
+      }
+
+      clearHintHighlights(); // ヒント表示をクリア
+      // console.log("Proceeding to makeMove."); // デバッグログ
+      makeMove(row, col, currentTurn, flips);
+    }
+
+    // --- 手を実行しアニメーション ---
+    async function makeMove(row, col, player, flips) {
+        if (isAnimating) return; // 二重実行防止
+        isAnimating = true;
+        // console.log(`makeMove started: R${row} C${col}, Player: ${player}, Flips: ${flips.length}`);
+
+        try { // --- エラーハンドリング開始 ---
+            // 1. 駒を配置 (アニメーション付き)
+            board[row][col] = player; // 先にロジックボードを更新
+            const cellDiv = boardDiv.querySelector(`.cell[data-row='${row}'][data-col='${col}']`);
+            if (!cellDiv) {
+                console.error(`Target cell R${row} C${col} not found in DOM.`);
+                throw new Error(`Target cell R${row} C${col} not found in DOM.`); // エラーを投げてcatchへ
+            }
+            const newPiece = createPieceElement(player, true); // 配置アニメーション付きで作成
+            cellDiv.innerHTML = ''; // ゴーストなどをクリア
+            cellDiv.appendChild(newPiece);
+
+            // 配置アニメーションの完了を待つ (少し余裕を持たせる)
+            await sleep(350); // 0.3秒のアニメーション + α
+
+            // 2. 駒を裏返す (アニメーション付き)
+            const flipPromises = flips.map(pos => {
+                return new Promise((resolve, reject) => {
+                    // アニメーション実行前にロジックボードを更新
+                    board[pos.row][pos.col] = player;
+
+                    const flipCell = boardDiv.querySelector(`.cell[data-row='${pos.row}'][data-col='${pos.col}']`);
+                    const pieceToFlip = flipCell ? flipCell.querySelector('.piece') : null;
+
+                    if (pieceToFlip) {
+                        const flipClass = player === 'W' ? 'flipping-b2w' : 'flipping-w2b';
+                        const finalClass = player === 'W' ? 'white' : 'black';
+                        const initialClass = player === 'W' ? 'black' : 'white';
+
+                        // 既存クラスを念のため確認・整理
+                        pieceToFlip.classList.remove('black', 'white', 'flipping-b2w', 'flipping-w2b');
+                        pieceToFlip.classList.add(initialClass); // 開始時の色クラスを確実に付与
+
+                        // アニメーションクラスを追加して開始
+                        pieceToFlip.classList.add(flipClass);
+                        // console.log(`Flipping piece at R${pos.row} C${pos.col} with class ${flipClass}`);
+
+                        let animationEnded = false; // animationendが複数回呼ばれる対策
+
+                        const onAnimationEnd = () => {
+                            if(animationEnded) return;
+                            animationEnded = true;
+                            // console.log(`Animation end for R${pos.row} C${pos.col}`);
+                            pieceToFlip.classList.remove(flipClass, initialClass);
+                            pieceToFlip.classList.add(finalClass);
+                            pieceToFlip.style.transform = ''; // rotateYが残らないように
+                            resolve(); // Promiseを解決
+                        };
+
+                        pieceToFlip.addEventListener('animationend', onAnimationEnd, { once: true });
+
+                        // フェールセーフ: animationendが発火しない場合 (例: display:noneになった等)
+                        setTimeout(() => {
+                            if (!animationEnded) {
+                                console.warn(`Animationend fallback for R${pos.row} C${pos.col}`);
+                                pieceToFlip.removeEventListener('animationend', onAnimationEnd); // リスナー削除
+                                pieceToFlip.classList.remove(flipClass, initialClass);
+                                pieceToFlip.classList.add(finalClass);
+                                pieceToFlip.style.transform = '';
+                                resolve(); // 解決する
+                            }
+                        }, 700); // アニメーション時間(0.6s)より少し長く
+
+                    } else {
+                        // console.warn(`Piece to flip not found at R${pos.row} C${pos.col}. Resolving promise.`);
+                        resolve(); // 駒がない場合はすぐに解決
+                    }
+                });
+            });
+
+            // 全てのフリップアニメーションが終わるのを待つ
+            await Promise.all(flipPromises);
+            // console.log("All flip animations completed.");
+
+        } catch (error) {
+            // --- エラーハンドリング ---
+            console.error("Error during makeMove:", error);
+            // エラーが発生した場合でも、ゲームが続行不能にならないように
+            // ボードの状態をロジックに基づいて再描画するなど、リカバリー処理が必要な場合がある
+            // ここでは最低限、状態をリセットしてターンを進める
+            renderBoard(); // エラー発生時はボードを再描画して整合性を取る
+
+        } finally {
+            // --- 確実な後処理 ---
+            // 3. ターン交代と次の処理
+            currentTurn = (player === "B") ? "W" : "B";
+            isAnimating = false; // アニメーション終了フラグを確実に下ろす
+            // console.log("isAnimating set to false. Current Turn:", currentTurn);
+            updateScore(); // スコアを更新
+            processTurn(); // 次のターンへ
+        }
+    }
+
+
+    // --- マウスオーバー/アウト処理 (プレビューとヒント) ---
+    function onCellMouseEnter(e) {
+      if (isAnimating || isGameOver) return;
+      const cell = e.currentTarget;
+      const row = parseInt(cell.dataset.row);
+      const col = parseInt(cell.dataset.col);
+
+      // ゴーストピース表示
+      if (board[row][col] === null) {
+        // 既存のゴーストがあれば削除（念のため）
+        const existingGhost = cell.querySelector(".ghost-piece");
+        if (existingGhost) existingGhost.remove();
+
+        const ghost = document.createElement("div");
+        ghost.classList.add("ghost-piece");
+        ghost.classList.add(currentTurn === "B" ? "black" : "white");
+        cell.appendChild(ghost);
+      }
+
+      // ヒント表示
+      if (hintModeActive && board[row][col] === null) {
+        const flips = getFlips(row, col, currentTurn);
+        if (flips.length > 0) { // 置ける場所のみヒント表示
+            flips.forEach(pos => {
+              const targetCell = boardDiv.querySelector(`.cell[data-row='${pos.row}'][data-col='${pos.col}']`);
+              if (targetCell) {
+                targetCell.classList.add("hint-flip");
+              }
+            });
+        }
+      }
+    }
+
+    function onCellMouseLeave(e) {
+      // アニメーション中でもゴーストとヒントは消す
+      const cell = e.currentTarget;
+      // ゴーストピース削除
+      const ghost = cell.querySelector(".ghost-piece");
+      if (ghost) {
+        ghost.remove();
+      }
+      // ヒントハイライト削除
+      clearHintHighlights();
+    }
+
+    function clearHintHighlights() {
+      document.querySelectorAll(".hint-flip").forEach(cell => {
+        cell.classList.remove("hint-flip");
+      });
+    }
+
+    // --- 裏返る駒の計算 ---
+    function getFlips(row, col, player, currentBoard = board) { // ボード状態を引数で受け取れるように
+      const opponent = (player === "B") ? "W" : "B";
+      const directions = [
+        { dr: -1, dc: -1 }, { dr: -1, dc: 0 }, { dr: -1, dc: 1 },
+        { dr: 0, dc: -1 },                     { dr: 0, dc: 1 },
+        { dr: 1, dc: -1 }, { dr: 1, dc: 0 }, { dr: 1, dc: 1 }
+      ];
+      let flips = [];
+
+      // マスが空でないと置けない (呼び出し元でチェック済みだが念のため)
+      if (currentBoard[row][col] !== null) return [];
+
+      directions.forEach(dir => {
+        let r = row + dir.dr;
+        let c = col + dir.dc;
+        let piecesToFlip = [];
+        // 盤外または隣が相手の駒でなければその方向は無効
+        if (r < 0 || r >= boardSize || c < 0 || c >= boardSize || currentBoard[r][c] !== opponent) {
+          return; // この方向の探索を終了
+        }
+
+        piecesToFlip.push({ row: r, col: c }); // 最初の相手の駒
+
+        // 相手の駒が続く限り進む
+        while (true) {
+          r += dir.dr;
+          c += dir.dc;
+          // 盤外または空マスなら、この方向は無効
+          if (r < 0 || r >= boardSize || c < 0 || c >= boardSize || currentBoard[r][c] === null) {
+            piecesToFlip = []; // 無効なのでリセット
+            break; // whileループを抜ける
+          }
+          // 自分の駒が見つかったら、挟んだ駒を確定
+          if (currentBoard[r][c] === player) {
+            break; // whileループを抜ける
+          }
+          // 相手の駒なら続ける
+          piecesToFlip.push({ row: r, col: c });
+        }
+        // whileループを抜けた後、piecesToFlipに駒があれば有効なフリップ
+        flips = flips.concat(piecesToFlip);
+      });
+      return flips;
+    }
+
+    // --- 有効な手があるかチェック ---
+    function hasValidMove(player, currentBoard = board) { // ボード状態を引数で受け取れるように
+      for (let i = 0; i < boardSize; i++) {
+        for (let j = 0; j < boardSize; j++) {
+          if (currentBoard[i][j] === null && getFlips(i, j, player, currentBoard).length > 0) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // --- ターン処理 ---
+    function processTurn() {
+        if (isGameOver) return; // ゲーム終了時は何もしない
+        // console.log(`Processing turn for: ${currentTurn}`);
+
+        const currentPlayerHasMove = hasValidMove(currentTurn);
+        const opponent = (currentTurn === "B") ? "W" : "B";
+        const opponentPlayerHasMove = hasValidMove(opponent);
+
+        // console.log(`Current player (${currentTurn}) has move: ${currentPlayerHasMove}`);
+        // console.log(`Opponent player (${opponent}) has move: ${opponentPlayerHasMove}`);
+
+
+        if (!currentPlayerHasMove && !opponentPlayerHasMove) {
+            // どちらも打てない -> ゲーム終了
+            // console.log("No valid moves for either player. Ending game.");
+            endGame();
+            return;
+        }
+
+        if (!currentPlayerHasMove) {
+            // 現在のプレイヤーが打てない -> パス
+            // console.log(`Player ${currentTurn} has no moves. Passing turn.`);
+            updateMessage(`${currentTurn === 'B' ? '黒' : '白'} はパスします。`);
+            currentTurn = opponent; // ターン交代
+
+            // 既存のメッセージをクリアするタイマーがあればキャンセル
+             if (window.messageClearTimer) clearTimeout(window.messageClearTimer);
+
+            // 少し待ってから次のターン処理 or AI思考開始
+            setTimeout(() => {
+                updateMessage(); // 通常のターン表示に戻す
+                window.messageClearTimer = null;
+                if (gameMode === "pvc" && currentTurn === "W") {
+                    triggerComputerMove();
+                } else {
+                     // PvPで相手もパスの場合に備え、再度processTurnを呼ぶ方が安全
+                    processTurn();
+                    // renderBoard(); // PvPの場合やプレイヤーのターンになった場合
+                }
+            }, 1500); // 1.5秒表示
+            return;
+        }
+
+        // 通常のターン進行
+        renderBoard(); // ボードの状態を更新（ハイライトなど）
+        if (gameMode === "pvc" && currentTurn === "W") {
+            triggerComputerMove();
+        }
+    }
+
+    // --- コンピュータの手番開始 ---
+    function triggerComputerMove() {
+        // console.log("Triggering computer move...");
+        showOverlay();
+        // AIの思考時間を少し持たせる（レベルに応じて調整も可能）
+        const thinkingTime = 500 + parseInt(computerLevel) * 100; // レベルに応じて少し長く
+        setTimeout(computerMove, thinkingTime);
+    }
+
+
+    // --- ゲーム終了処理 ---
+    function endGame() {
+      isGameOver = true; // ゲーム終了フラグを立てる
+      // console.log("Game Over!");
+      const { blackCount, whiteCount } = updateScore(); // 最終スコア計算
+      let result;
+      if (blackCount > whiteCount) {
+        result = "黒の勝ち！";
+      } else if (whiteCount > blackCount) {
+        result = "白の勝ち！";
+      } else {
+        result = "引き分け！";
+      }
+      gameResultText.textContent = `ゲーム終了！ ${result} (黒: ${blackCount}, 白: ${whiteCount})`;
+      showGameOverMessage();
+      hideOverlay(); // AI思考中オーバーレイは消す
+    }
+
+    // --- ゲーム終了メッセージ表示/非表示 ---
+    function showGameOverMessage() {
+        gameOverMessageDiv.classList.add('visible');
+    }
+    function hideGameOverMessage() {
+        gameOverMessageDiv.classList.remove('visible');
+    }
+
+
+    // --- AIの手選択 ---
+    function computerMove() {
+      // console.log("Computer calculating move...");
+      if (isGameOver || currentTurn !== 'W') { // ゲーム終了 or プレイヤーのターンの場合はAIは動かない
+          hideOverlay();
+          // console.log("Computer move aborted (Game Over or not AI's turn).");
+          return;
+      }
+      let validMoves = [];
+      for (let i = 0; i < boardSize; i++) {
+        for (let j = 0; j < boardSize; j++) {
+          if (board[i][j] === null) {
+            const flips = getFlips(i, j, "W");
+            if (flips.length > 0) {
+              validMoves.push({ row: i, col: j, flips: flips }); // scoreは探索時に計算
+            }
+          }
+        }
+      }
+
+      // 打てる手がない場合はパス（processTurnで処理されるはずだが念のため）
+      if (validMoves.length === 0) {
+        // console.log("Computer has no valid moves. Passing.");
+        currentTurn = "B";
+        hideOverlay();
+        processTurn();
+        return;
+      }
+
+      let bestMove;
+      const level = parseInt(computerLevel);
+
+      if (level === 1) { // 簡単: ランダム
+        bestMove = validMoves[Math.floor(Math.random() * validMoves.length)];
+        // console.log("AI Level 1 chose random move:", bestMove);
+      } else if (level === 2) { // 普通: 最も多く取れる手
+        bestMove = validMoves.reduce((best, m) => m.flips.length >= best.flips.length ? m : best, validMoves[0]);
+        // console.log("AI Level 2 chose max flips move:", bestMove);
+      } else { // 難しい以上: AlphaBeta
+          let depth = 3; // デフォルト深度 (難しい)
+          if (level === 4) depth = 5; // 超難しい
+          if (level === 5) depth = 7; // 神レベル (注意: 深すぎると非常に重くなる)
+
+          // console.time(`AI Think (L${level} D${depth})`); // 計測開始
+          const result = alphaBetaDecision(board, "W", depth);
+          // console.timeEnd(`AI Think (L${level} D${depth})`); // 計測終了
+          // console.log(`AI Level ${level} (Depth ${depth}) decision:`, result);
+
+
+          // AlphaBetaの結果から対応するvalidMoveを探す (flips情報が必要なため)
+          if (result && result.move) {
+              bestMove = validMoves.find(m => m.row === result.move.row && m.col === result.move.col);
+          }
+
+          // もし探索で手が見つからなかった場合(通常ありえないが)、最も多く取れる手を選ぶ
+          if (!bestMove) {
+              console.warn("AlphaBeta did not return a valid move, falling back to max flips.");
+              bestMove = validMoves.reduce((best, m) => m.flips.length >= best.flips.length ? m : best, validMoves[0]);
+          }
+          // console.log("AI chose move:", bestMove);
+      }
+
+      // コンピュータの手の位置を記録してハイライト用
+      lastComputerMove = { row: bestMove.row, col: bestMove.col };
+
+      hideOverlay(); // AIの手が決まったらオーバーレイを消す
+
+      // アニメーション付きで手を実行
+      makeMove(bestMove.row, bestMove.col, "W", bestMove.flips);
+    }
+
+    // --- オーバーレイ表示/非表示 ---
+    function showOverlay() {
+      overlay.classList.add('visible');
+    }
+    function hideOverlay() {
+      overlay.classList.remove('visible');
+    }
+
+    // --- ユーティリティ ---
+    function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    // --- Minimax / AlphaBeta 探索 ---
+    // (これらの関数はボードの状態を直接変更しないように注意)
+
+    function copyBoard(boardToCopy) {
+      return boardToCopy.map(row => row.slice());
+    }
+
+    // 評価関数 (位置の重み + 可動性)
+    function evaluateBoard(boardState, player) {
+        let playerScore = 0;
+        let opponentScore = 0;
+        const opponent = (player === "B") ? "W" : "B";
+
+        // 評価ウェイト (角、辺、内側)
+        const weights = [
+            [120, -20, 20,  5,  5, 20, -20, 120],
+            [-20, -40, -5, -5, -5, -5, -40, -20],
+            [ 20,  -5, 15,  3,  3, 15,  -5,  20],
+            [  5,  -5,  3,  3,  3,  3,  -5,   5],
+            [  5,  -5,  3,  3,  3,  3,  -5,   5],
+            [ 20,  -5, 15,  3,  3, 15,  -5,  20],
+            [-20, -40, -5, -5, -5, -5, -40, -20],
+            [120, -20, 20,  5,  5, 20, -20, 120]
+        ];
+
+        for (let i = 0; i < boardSize; i++) {
+            for (let j = 0; j < boardSize; j++) {
+                if (boardState[i][j] === player) {
+                    playerScore += weights[i][j];
+                } else if (boardState[i][j] === opponent) {
+                    opponentScore += weights[i][j];
+                }
+            }
+        }
+        const positionalScore = playerScore - opponentScore;
+
+        // 可動性 (打てる手の数)
+        const playerMoves = getValidMovesForBoard(boardState, player).length;
+        const opponentMoves = getValidMovesForBoard(boardState, opponent).length;
+        // 可動性の重み (序盤は大きく、終盤は小さくするなどの工夫も可能)
+        const mobilityWeight = 10;
+        const mobilityScore = (playerMoves - opponentMoves) * mobilityWeight;
+
+        // 確定石 (絶対に覆されない石) の数を数えるなどの要素も加味できる
+
+        // 最終的な評価値
+        return positionalScore + mobilityScore;
+    }
+
+
+    // 特定のボード状態での有効な手を取得
+    function getValidMovesForBoard(boardState, player) {
+      let moves = [];
+      for (let i = 0; i < boardSize; i++) {
+        for (let j = 0; j < boardSize; j++) {
+          // getFlipsは内部で空きマスチェックも行う
+          const flips = getFlips(i, j, player, boardState);
+          if (flips.length > 0) {
+            moves.push({ row: i, col: j }); // 探索用なのでflipsは不要
+          }
+        }
+      }
+      return moves;
+    }
+
+    // 特定のボード状態に手を適用した新しいボードを返す
+    function applyMove(boardState, move, player) {
+      let newBoard = copyBoard(boardState);
+      // getFlipsは新しいボードで計算する必要がある
+      const flips = getFlips(move.row, move.col, player, newBoard);
+      // moveが有効か(置けるか)のチェックはgetValidMovesForBoardで行われている前提
+      newBoard[move.row][move.col] = player;
+      flips.forEach(pos => {
+        newBoard[pos.row][pos.col] = player;
+      });
+      return newBoard;
+    }
+
+
+    // AlphaBeta探索の本体
+    function alphaBeta(boardState, player, depth, alpha, beta, maximizingPlayer) {
+        const opponent = (player === "B") ? "W" : "B";
+        const isTerminal = depth === 0 || (!hasValidMove(player, boardState) && !hasValidMove(opponent, boardState));
+
+        // 深さ限界 or ゲーム終了状態
+        if (isTerminal) {
+            // 評価関数は常にAI(W)視点で行う
+            return { score: evaluateBoard(boardState, "W"), move: null };
+        }
+
+        const validMoves = getValidMovesForBoard(boardState, player);
+        let bestMove = null;
+
+        // パスの場合: 相手のターンに進める
+        if (validMoves.length === 0) {
+             // console.log(`Depth ${depth}, Player ${player} passes.`);
+             // ★★★ パスの場合、深さを減らさずに相手のターンへ ★★★
+             return alphaBeta(boardState, opponent, depth, alpha, beta, !maximizingPlayer);
+        }
+
+
+        if (maximizingPlayer) { // AI (W) のターン (最大化)
+            let maxEval = -Infinity;
+            // ★★★ 手をシャッフルして評価値が同じ場合の選択をランダム化 (オプション) ★★★
+            // validMoves.sort(() => Math.random() - 0.5);
+            for (let move of validMoves) {
+                let newBoard = applyMove(boardState, move, player);
+                let result = alphaBeta(newBoard, opponent, depth - 1, alpha, beta, false); // 相手(最小化)のターンへ
+                if (result.score > maxEval) {
+                    maxEval = result.score;
+                    bestMove = move;
+                }
+                // ★★★ 同点の場合の処理 (オプション: 例えば乱数で上書きするなど) ★★★
+                // else if (result.score === maxEval && Math.random() < 0.3) { // 30%の確率で同点の手を採用
+                //    bestMove = move;
+                //}
+                alpha = Math.max(alpha, maxEval);
+                if (beta <= alpha) {
+                    break; // Betaカット
+                }
+            }
+            return { score: maxEval, move: bestMove };
+        } else { // プレイヤー (B) のターン (最小化)
+            let minEval = Infinity;
+            // ★★★ 手をシャッフル (オプション) ★★★
+            // validMoves.sort(() => Math.random() - 0.5);
+            for (let move of validMoves) {
+                let newBoard = applyMove(boardState, move, player);
+                let result = alphaBeta(newBoard, opponent, depth - 1, alpha, beta, true); // 相手(最大化)のターンへ
+                 if (result.score < minEval) {
+                    minEval = result.score;
+                    bestMove = move; // プレイヤーの手番でも記録するが、最終的には使わない
+                }
+                // ★★★ 同点の場合の処理 (オプション) ★★★
+                // else if (result.score === minEval && Math.random() < 0.3) {
+                //     bestMove = move;
+                // }
+                beta = Math.min(beta, minEval);
+                if (beta <= alpha) {
+                    break; // Alphaカット
+                }
+            }
+            return { score: minEval, move: bestMove };
+        }
+    }
+
+    // AlphaBeta探索の開始関数
+    function alphaBetaDecision(boardState, player, depth) {
+      // AI(W)は常に最大化プレイヤーとする
+      return alphaBeta(boardState, player, depth, -Infinity, Infinity, true);
+    }
+
+
+    // --- イベントリスナー ---
+    startGameButton.addEventListener("click", () => {
+      // console.log("Start Game button clicked.");
+      // gameMode = gameModeSelect.value; // initBoard内で設定されるため不要
+      // computerLevel = computerLevelSelect.value; // initBoard内で設定されるため不要
+      initBoard(); // モードとレベルを読み込んで初期化
+      renderBoard();
+      processTurn(); // ゲーム開始時のターン処理
+    });
+
+    toggleHintButton.addEventListener("click", () => {
+      hintModeActive = !hintModeActive;
+      toggleHintButton.textContent = `ヒント: ${hintModeActive ? "ON" : "OFF"}`;
+      // console.log(`Hint mode toggled: ${hintModeActive}`);
+      // ヒント表示を即時反映するため、マウスが乗っているセルのイベントを再トリガー（少しトリッキー）
+      const hoveredCell = boardDiv.querySelector('.cell:hover');
+      if (hoveredCell) {
+          onCellMouseLeave({ currentTarget: hoveredCell }); // 一旦離れたことにする
+          onCellMouseEnter({ currentTarget: hoveredCell }); // 再度入ったことにする
+      }
+    });
+
+    playAgainButton.addEventListener("click", () => {
+        // console.log("Play Again button clicked.");
+        initBoard(); // モードとレベルは現在の選択状態を引き継ぐ
+        renderBoard();
+        processTurn();
+    });
+
+    // --- 初期ゲーム開始 ---
+    // console.log("Initializing game...");
+    initBoard(); // 初回読み込み時も選択されているモード/レベルで初期化
+    renderBoard();
+    processTurn(); // 最初のターン処理を開始
+
+  </script>
+</body>
+</html>
