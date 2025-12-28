@@ -440,7 +440,8 @@
       <label for="gameMode">モード:</label>
       <select id="gameMode">
         <option value="pvp">プレイヤー対プレイヤー</option>
-        <option value="pvc" selected>プレイヤー対コンピュータ</option>
+        <option value="pvc" selected>プレイヤー対コンピュータ (先攻)</option>
+        <option value="cvp">コンピュータ対プレイヤー (後攻)</option>
       </select>
       <label for="computerLevel">レベル:</label>
       <select id="computerLevel">
@@ -493,6 +494,14 @@
     const computerLevelSelect = document.getElementById("computerLevel");
     const toggleHintButton = document.getElementById("toggleHint");
 
+    // --- 汎用ヘルパー: 現在のターンがコンピュータか判定 ---
+    function isComputerTurn() {
+      if (isGameOver) return false;
+      if (gameMode === 'pvc' && currentTurn === 'W') return true;
+      if (gameMode === 'cvp' && currentTurn === 'B') return true;
+      return false;
+    }
+
     // --- 初期化 ---
     function initBoard() {
       board = Array(boardSize).fill(null).map(() => Array(boardSize).fill(null));
@@ -508,6 +517,11 @@
       // ゲーム開始時に選択されているモードとレベルを反映
       gameMode = gameModeSelect.value;
       computerLevel = computerLevelSelect.value;
+
+      // CvPモードで黒（最初）のターンの場合、コンピュータの手番を開始
+      if (gameMode === 'cvp' && currentTurn === 'B') {
+        triggerComputerMove();
+      }
     }
 
     // --- ボード描画 ---
@@ -568,7 +582,20 @@
       if (message) {
         messageArea.textContent = message;
       } else {
-        let turnText = (currentTurn === "B") ? "黒 (プレイヤー)" : (gameMode === "pvc" ? "白 (コンピュータ)" : "白 (プレイヤー)");
+        let turnText;
+        if (isComputerTurn()) {
+          turnText = (currentTurn === "B") ? "黒 (コンピュータ)" : "白 (コンピュータ)";
+        } else {
+          // PvP または PvC/CvPのプレイヤー手番
+          // ゲームモードに応じてテキストを変える
+          if (gameMode === "pvp") {
+            turnText = (currentTurn === "B") ? "黒 (プレイヤー)" : "白 (プレイヤー)";
+          } else if (gameMode === "pvc") {
+            turnText = "黒 (プレイヤー)"; // PvCはプレイヤーは黒(先手)
+          } else if (gameMode === "cvp") {
+            turnText = "白 (プレイヤー)"; // CvPはプレイヤーは白(後手)
+          }
+        }
         messageArea.textContent = `${turnText} のターン`;
       }
     }
@@ -595,7 +622,7 @@
         // console.log("Click ignored: Animation or Game Over.");
         return;
       }
-      if (gameMode === "pvc" && currentTurn === "W") {
+      if (isComputerTurn()) {
         // console.log("Click ignored: AI's turn.");
         return;
       }
@@ -879,7 +906,7 @@
         setTimeout(() => {
           updateMessage(); // 通常のターン表示に戻す
           window.messageClearTimer = null;
-          if (gameMode === "pvc" && currentTurn === "W") {
+          if (isComputerTurn()) {
             triggerComputerMove();
           } else {
             // PvPで相手もパスの場合に備え、再度processTurnを呼ぶ方が安全
@@ -892,7 +919,7 @@
 
       // 通常のターン進行
       renderBoard(); // ボードの状態を更新（ハイライトなど）
-      if (gameMode === "pvc" && currentTurn === "W") {
+      if (isComputerTurn()) {
         triggerComputerMove();
       }
     }
@@ -933,11 +960,18 @@
       gameOverMessageDiv.classList.remove('visible');
     }
 
+    // --- コンピュータのターン判定ヘルパー ---
+    function isComputerTurn() {
+      if (gameMode === "pvc" && currentTurn === "W") return true; // プレイヤー vs AI (AIが白)
+      if (gameMode === "cvp" && currentTurn === "B") return true; // AI vs プレイヤー (AIが黒)
+      if (gameMode === "cvc") return true; // AI vs AI
+      return false;
+    }
 
     // --- AIの手選択 ---
     function computerMove() {
       // console.log("Computer calculating move...");
-      if (isGameOver || currentTurn !== 'W') { // ゲーム終了 or プレイヤーのターンの場合はAIは動かない
+      if (isGameOver || !isComputerTurn()) { // ゲーム終了 or プレイヤーのターンの場合はAIは動かない
         hideOverlay();
         // console.log("Computer move aborted (Game Over or not AI's turn).");
         return;
@@ -946,7 +980,7 @@
       for (let i = 0; i < boardSize; i++) {
         for (let j = 0; j < boardSize; j++) {
           if (board[i][j] === null) {
-            const flips = getFlips(i, j, "W");
+            const flips = getFlips(i, j, currentTurn); // currentTurnでAIの駒色を判断
             if (flips.length > 0) {
               validMoves.push({ row: i, col: j, flips: flips }); // scoreは探索時に計算
             }
@@ -957,7 +991,7 @@
       // 打てる手がない場合はパス（processTurnで処理されるはずだが念のため）
       if (validMoves.length === 0) {
         // console.log("Computer has no valid moves. Passing.");
-        currentTurn = "B";
+        // currentTurn = "B"; // この行はprocessTurnで処理されるため不要
         hideOverlay();
         processTurn();
         return;
@@ -978,7 +1012,7 @@
         if (level === 5) depth = 7; // 神レベル (注意: 深すぎると非常に重くなる)
 
         // console.time(`AI Think (L${level} D${depth})`); // 計測開始
-        const result = alphaBetaDecision(board, "W", depth);
+        const result = alphaBetaDecision(board, currentTurn, depth); // AIの駒色を渡す
         // console.timeEnd(`AI Think (L${level} D${depth})`); // 計測終了
         // console.log(`AI Level ${level} (Depth ${depth}) decision:`, result);
 
@@ -1002,7 +1036,7 @@
       hideOverlay(); // AIの手が決まったらオーバーレイを消す
 
       // アニメーション付きで手を実行
-      makeMove(bestMove.row, bestMove.col, "W", bestMove.flips);
+      makeMove(bestMove.row, bestMove.col, currentTurn, bestMove.flips); // currentTurnでAIの駒色を渡す
     }
 
     // --- オーバーレイ表示/非表示 ---
@@ -1105,7 +1139,8 @@
       // 深さ限界 or ゲーム終了状態
       if (isTerminal) {
         // 評価関数は常にAI(W)視点で行う
-        return { score: evaluateBoard(boardState, "W"), move: null };
+        // ここでは、playerがAIの駒色なので、そのplayer視点で評価する
+        return { score: evaluateBoard(boardState, player), move: null };
       }
 
       const validMoves = getValidMovesForBoard(boardState, player);
@@ -1115,11 +1150,15 @@
       if (validMoves.length === 0) {
         // console.log(`Depth ${depth}, Player ${player} passes.`);
         // ★★★ パスの場合、深さを減らさずに相手のターンへ ★★★
+        // ただし、相手もパスでゲーム終了の場合はisTerminalで処理される
+        if (!hasValidMove(opponent, boardState)) { // 相手も打てない場合
+          return { score: evaluateBoard(boardState, player), move: null }; // ゲーム終了として評価
+        }
         return alphaBeta(boardState, opponent, depth, alpha, beta, !maximizingPlayer);
       }
 
 
-      if (maximizingPlayer) { // AI (W) のターン (最大化)
+      if (maximizingPlayer) { // AIのターン (最大化)
         let maxEval = -Infinity;
         // ★★★ 手をシャッフルして評価値が同じ場合の選択をランダム化 (オプション) ★★★
         // validMoves.sort(() => Math.random() - 0.5);
@@ -1140,7 +1179,7 @@
           }
         }
         return { score: maxEval, move: bestMove };
-      } else { // プレイヤー (B) のターン (最小化)
+      } else { // 相手のターン (最小化)
         let minEval = Infinity;
         // ★★★ 手をシャッフル (オプション) ★★★
         // validMoves.sort(() => Math.random() - 0.5);
@@ -1166,7 +1205,7 @@
 
     // AlphaBeta探索の開始関数
     function alphaBetaDecision(boardState, player, depth) {
-      // AI(W)は常に最大化プレイヤーとする
+      // 探索開始時のplayerが最大化プレイヤー
       return alphaBeta(boardState, player, depth, -Infinity, Infinity, true);
     }
 
@@ -1195,7 +1234,7 @@
       document.querySelectorAll('.valid-move').forEach(cell => cell.classList.remove('valid-move'));
 
       if (!hintModeActive || isGameOver || isAnimating) return;
-      if (gameMode === "pvc" && currentTurn === "W") return; // コンピュータのターンは表示しない
+      if (isComputerTurn()) return; // コンピュータのターンは表示しない
 
       for (let i = 0; i < boardSize; i++) {
         for (let j = 0; j < boardSize; j++) {
