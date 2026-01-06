@@ -971,27 +971,32 @@
     // --- AIの手選択 ---
     function computerMove() {
       // console.log("Computer calculating move...");
-      if (isGameOver || !isComputerTurn()) { // ゲーム終了 or プレイヤーのターンの場合はAIは動かない
+      if (isGameOver || !isComputerTurn()) {
         hideOverlay();
-        // console.log("Computer move aborted (Game Over or not AI's turn).");
         return;
       }
+
+      // 空きマス数を計算
+      let emptyCells = 0;
+      for (let i = 0; i < boardSize; i++) {
+        for (let j = 0; j < boardSize; j++) {
+          if (board[i][j] === null) emptyCells++;
+        }
+      }
+
       let validMoves = [];
       for (let i = 0; i < boardSize; i++) {
         for (let j = 0; j < boardSize; j++) {
           if (board[i][j] === null) {
-            const flips = getFlips(i, j, currentTurn); // currentTurnでAIの駒色を判断
+            const flips = getFlips(i, j, currentTurn);
             if (flips.length > 0) {
-              validMoves.push({ row: i, col: j, flips: flips }); // scoreは探索時に計算
+              validMoves.push({ row: i, col: j, flips: flips });
             }
           }
         }
       }
 
-      // 打てる手がない場合はパス（processTurnで処理されるはずだが念のため）
       if (validMoves.length === 0) {
-        // console.log("Computer has no valid moves. Passing.");
-        // currentTurn = "B"; // この行はprocessTurnで処理されるため不要
         hideOverlay();
         processTurn();
         return;
@@ -1000,43 +1005,40 @@
       let bestMove;
       const level = parseInt(computerLevel);
 
+      // --- レベル別設定 ---
       if (level === 1) { // 簡単: ランダム
         bestMove = validMoves[Math.floor(Math.random() * validMoves.length)];
-        // console.log("AI Level 1 chose random move:", bestMove);
-      } else if (level === 2) { // 普通: 最も多く取れる手
-        bestMove = validMoves.reduce((best, m) => m.flips.length >= best.flips.length ? m : best, validMoves[0]);
-        // console.log("AI Level 2 chose max flips move:", bestMove);
-      } else { // 難しい以上: AlphaBeta
-        let depth = 3; // デフォルト深度 (難しい)
-        if (level === 4) depth = 5; // 超難しい
-        if (level === 5) depth = 7; // 神レベル (注意: 深すぎると非常に重くなる)
+      } else {
+        // レベル2(普通)以上は探索を行う
+        let depth;
+        if (level === 2) depth = 1;      // 普通: 1手読み (単純な貪欲法よりはマシだが浅い)
+        else if (level === 3) depth = 3; // 難しい
+        else if (level === 4) depth = 5; // 超難しい
+        else if (level === 5) depth = 6; // 神レベル
 
-        // console.time(`AI Think (L${level} D${depth})`); // 計測開始
-        const result = alphaBetaDecision(board, currentTurn, depth); // AIの駒色を渡す
-        // console.timeEnd(`AI Think (L${level} D${depth})`); // 計測終了
-        // console.log(`AI Level ${level} (Depth ${depth}) decision:`, result);
+        // エンドゲームソルバー (終盤の完全読み)
+        // 空きマスが少ない場合、必勝手順を探すために深く読む
+        if (level >= 4 && emptyCells <= 12) depth = 14; // 完全読み
+        else if (level === 3 && emptyCells <= 10) depth = 12;
 
+        // console.log(`AI Level ${level} Start Thinking. Depth: ${depth}, Empty: ${emptyCells}`);
 
-        // AlphaBetaの結果から対応するvalidMoveを探す (flips情報が必要なため)
+        // AlphaBeta探索実行
+        const result = alphaBetaDecision(board, currentTurn, depth);
+
         if (result && result.move) {
           bestMove = validMoves.find(m => m.row === result.move.row && m.col === result.move.col);
         }
 
-        // もし探索で手が見つからなかった場合(通常ありえないが)、最も多く取れる手を選ぶ
+        // フォールバック
         if (!bestMove) {
-          console.warn("AlphaBeta did not return a valid move, falling back to max flips.");
           bestMove = validMoves.reduce((best, m) => m.flips.length >= best.flips.length ? m : best, validMoves[0]);
         }
-        // console.log("AI chose move:", bestMove);
       }
 
-      // コンピュータの手の位置を記録してハイライト用
       lastComputerMove = { row: bestMove.row, col: bestMove.col };
-
-      hideOverlay(); // AIの手が決まったらオーバーレイを消す
-
-      // アニメーション付きで手を実行
-      makeMove(bestMove.row, bestMove.col, currentTurn, bestMove.flips); // currentTurnでAIの駒色を渡す
+      hideOverlay();
+      makeMove(bestMove.row, bestMove.col, currentTurn, bestMove.flips);
     }
 
     // --- オーバーレイ表示/非表示 ---
@@ -1053,30 +1055,70 @@
     }
 
     // --- Minimax / AlphaBeta 探索 ---
-    // (これらの関数はボードの状態を直接変更しないように注意)
-
     function copyBoard(boardToCopy) {
       return boardToCopy.map(row => row.slice());
     }
 
-    // 評価関数 (位置の重み + 可動性)
+    // 評価関数 (動的重み付け + 開放度 + 確定石など)
     function evaluateBoard(boardState, player) {
+      const opponent = (player === "B") ? "W" : "B";
       let playerScore = 0;
       let opponentScore = 0;
-      const opponent = (player === "B") ? "W" : "B";
 
-      // 評価ウェイト (角、辺、内側)
-      const weights = [
-        [120, -20, 20, 5, 5, 20, -20, 120],
-        [-20, -40, -5, -5, -5, -5, -40, -20],
-        [20, -5, 15, 3, 3, 15, -5, 20],
-        [5, -5, 3, 3, 3, 3, -5, 5],
-        [5, -5, 3, 3, 3, 3, -5, 5],
-        [20, -5, 15, 3, 3, 15, -5, 20],
-        [-20, -40, -5, -5, -5, -5, -40, -20],
-        [120, -20, 20, 5, 5, 20, -20, 120]
+      // 1. 盤面の石数と空きマス数を確認（進行度判定）
+      let discCount = 0;
+      let emptyCount = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (boardState[r][c]) discCount++;
+          else emptyCount++;
+        }
+      }
+
+      // --- 盤面の重み定義 (基本) ---
+      // 角は非常に高く、角の隣（X, C打ちは低く）
+      let weights = [
+        [100, -20, 10, 5, 5, 10, -20, 100],
+        [-20, -50, -2, -2, -2, -2, -50, -20],
+        [10, -2, 1, 1, 1, 1, -2, 10],
+        [5, -2, 1, 0, 0, 1, -2, 5],
+        [5, -2, 1, 0, 0, 1, -2, 5],
+        [10, -2, 1, 1, 1, 1, -2, 10],
+        [-20, -50, -2, -2, -2, -2, -50, -20],
+        [100, -20, 10, 5, 5, 10, -20, 100]
       ];
 
+      // --- 角の安定化ロジック ---
+      // もし角を取っていれば、その周辺のペナルティを緩和・ボーナス化する
+      const corners = [
+        { r: 0, c: 0 }, { r: 0, c: 7 }, { r: 7, c: 0 }, { r: 7, c: 7 },
+      ];
+
+      corners.forEach(corner => {
+        if (boardState[corner.r][corner.c] !== null) {
+          // 角に誰かの石がある場合
+          const owner = boardState[corner.r][corner.c];
+          // 自分の石なら周辺エリアを安全（プラス評価）にする
+          // 相手の石なら周辺エリアも相手のものになりやすいが、
+          // ここではシンプルに「角周辺のマイナス評価を0にする」程度の補正を行う
+
+          const adjacents = [
+            { r: corner.r, c: corner.c === 0 ? 1 : 6 }, // 隣
+            { r: corner.r === 0 ? 1 : 6, c: corner.c }, // 隣
+            { r: corner.r === 0 ? 1 : 6, c: corner.c === 0 ? 1 : 6 } // 斜め
+          ];
+
+          adjacents.forEach(adj => {
+            if (weights[adj.r][adj.c] < 0) {
+              weights[adj.r][adj.c] = 0; // ペナルティ解除
+              if (owner === player) weights[adj.r][adj.c] = 10; // 自分の角ならむしろプラス
+            }
+          });
+        }
+      });
+
+
+      // 2. 位置評価の計算
       for (let i = 0; i < boardSize; i++) {
         for (let j = 0; j < boardSize; j++) {
           if (boardState[i][j] === player) {
@@ -1086,43 +1128,99 @@
           }
         }
       }
-      const positionalScore = playerScore - opponentScore;
 
-      // 可動性 (打てる手の数)
+      // 3. 確定石・着手可能数（Mobility）・開放度（Frontier）
+      // Mobility: 打てる手の多さ（相手の手を減らすのが重要）
       const playerMoves = getValidMovesForBoard(boardState, player).length;
       const opponentMoves = getValidMovesForBoard(boardState, opponent).length;
-      // 可動性の重み (序盤は大きく、終盤は小さくするなどの工夫も可能)
-      const mobilityWeight = 10;
-      const mobilityScore = (playerMoves - opponentMoves) * mobilityWeight;
 
-      // 確定石 (絶対に覆されない石) の数を数えるなどの要素も加味できる
+      // Frontier: 空きマスに接している石の数（少ないほうが良い＝内部にある）
+      // ※簡易計算: 全マス走査して、空きマス隣接チェック
+      let playerFrontier = 0;
+      let opponentFrontier = 0;
 
-      // 最終的な評価値
-      return positionalScore + mobilityScore;
+      const dirs = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (boardState[r][c] !== null) {
+            let isFrontier = false;
+            for (let d = 0; d < dirs.length; d++) {
+              let nr = r + dirs[d][0];
+              let nc = c + dirs[d][1];
+              if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && boardState[nr][nc] === null) {
+                isFrontier = true;
+                break;
+              }
+            }
+            if (isFrontier) {
+              if (boardState[r][c] === player) playerFrontier++;
+              else opponentFrontier++;
+            }
+          }
+        }
+      }
+
+      // --- フェーズ別の評価バランス ---
+      let score = 0;
+
+      // 位置評価の比重
+      let positionDiff = playerScore - opponentScore;
+
+      // 着手可能数の比重
+      let mobilityDiff = (playerMoves - opponentMoves);
+
+      // 開放度の比重 (相手より少ないほうがいい)
+      let frontierDiff = (opponentFrontier - playerFrontier);
+
+      // 石数の差（終盤のみ重要）
+      let discDiff = 0;
+      if (boardState.flat().filter(c => c === player).length > boardState.flat().filter(c => c === opponent).length) {
+        discDiff = 100;
+      }
+
+
+      if (discCount < 20) {
+        // 序盤: 着手可能数と開放度を重視、位置も大事
+        score = (positionDiff * 2) + (mobilityDiff * 5) + (frontierDiff * 2);
+      } else if (discCount < 50) {
+        // 中盤: 位置重要、着手可能数も維持
+        score = (positionDiff * 3) + (mobilityDiff * 3) + (frontierDiff * 3);
+      } else {
+        // 終盤: 勝ちに行く（石の数を最大化したいが、AI読み切りなら positionDiff はほぼ勝敗直結）
+        // 完全読みモードでない場合、石数差を重視し始める
+        score = (positionDiff * 1) + (mobilityDiff * 1) + (discCount * 0); // 終盤は読み切りに任せるため評価関数はシンプルでもよいが、位置評価は残す
+      }
+
+      // 最終盤（空きなし）は勝ち負けのみ
+      if (emptyCount === 0) {
+        let pCount = boardState.flat().filter(c => c === player).length;
+        let oCount = boardState.flat().filter(c => c === opponent).length;
+        return (pCount - oCount) * 1000;
+      }
+
+      return score;
     }
 
-
-    // 特定のボード状態での有効な手を取得
     function getValidMovesForBoard(boardState, player) {
       let moves = [];
       for (let i = 0; i < boardSize; i++) {
         for (let j = 0; j < boardSize; j++) {
-          // getFlipsは内部で空きマスチェックも行う
-          const flips = getFlips(i, j, player, boardState);
-          if (flips.length > 0) {
-            moves.push({ row: i, col: j }); // 探索用なのでflipsは不要
+          if (boardState[i][j] === null) {  // 空きマスチェックを先に行う
+            // getFlipsは内部で空きマスチェックするが、高速化のためここでも弾く
+            const flips = getFlips(i, j, player, boardState);
+            if (flips.length > 0) {
+              moves.push({ row: i, col: j });
+            }
           }
         }
       }
       return moves;
     }
 
-    // 特定のボード状態に手を適用した新しいボードを返す
     function applyMove(boardState, move, player) {
       let newBoard = copyBoard(boardState);
-      // getFlipsは新しいボードで計算する必要がある
       const flips = getFlips(move.row, move.col, player, newBoard);
-      // moveが有効か(置けるか)のチェックはgetValidMovesForBoardで行われている前提
       newBoard[move.row][move.col] = player;
       flips.forEach(pos => {
         newBoard[pos.row][pos.col] = player;
@@ -1130,82 +1228,85 @@
       return newBoard;
     }
 
-
-    // AlphaBeta探索の本体
     function alphaBeta(boardState, player, depth, alpha, beta, maximizingPlayer) {
       const opponent = (player === "B") ? "W" : "B";
-      const isTerminal = depth === 0 || (!hasValidMove(player, boardState) && !hasValidMove(opponent, boardState));
 
-      // 深さ限界 or ゲーム終了状態
-      if (isTerminal) {
-        // 評価関数は常にAI(W)視点で行う
-        // ここでは、playerがAIの駒色なので、そのplayer視点で評価する
+      // ゲーム終了判定を改善: 双方打てない場合
+      const playerMoves = getValidMovesForBoard(boardState, player);
+      // ここで opponentMoves を計算するのは重いが、正確な終了判定には必要
+      // しかし、再帰の中で毎回呼ぶのはコスト高。
+      // depth=0 のチェックを先に行う
+      if (depth === 0) {
         return { score: evaluateBoard(boardState, player), move: null };
       }
 
-      const validMoves = getValidMovesForBoard(boardState, player);
-      let bestMove = null;
-
-      // パスの場合: 相手のターンに進める
-      if (validMoves.length === 0) {
-        // console.log(`Depth ${depth}, Player ${player} passes.`);
-        // ★★★ パスの場合、深さを減らさずに相手のターンへ ★★★
-        // ただし、相手もパスでゲーム終了の場合はisTerminalで処理される
-        if (!hasValidMove(opponent, boardState)) { // 相手も打てない場合
-          return { score: evaluateBoard(boardState, player), move: null }; // ゲーム終了として評価
+      // パス判定
+      if (playerMoves.length === 0) {
+        if (getValidMovesForBoard(boardState, opponent).length === 0) {
+          // 双方打てない -> ゲーム終了
+          // 最終的な石数で評価
+          let pCount = boardState.flat().filter(c => c === player).length;
+          let oCount = boardState.flat().filter(c => c === opponent).length;
+          return { score: (pCount - oCount) * 10000, move: null };
         }
+        // 自分だけ打てない -> パスして相手のターン
+        // 深さは減らさない（パスは手数に含まない考え方もできるが、探索爆発防ぐため減らす手も）
+        // ここでは減らさずに相手に渡す
         return alphaBeta(boardState, opponent, depth, alpha, beta, !maximizingPlayer);
       }
 
+      let bestMove = null;
 
-      if (maximizingPlayer) { // AIのターン (最大化)
+      if (maximizingPlayer) {
         let maxEval = -Infinity;
-        // ★★★ 手をシャッフルして評価値が同じ場合の選択をランダム化 (オプション) ★★★
-        // validMoves.sort(() => Math.random() - 0.5);
-        for (let move of validMoves) {
+        // 手の並び替え（Move Ordering）：重要そうな手から探索するとAlphaBetaカットが増える
+        // 簡易版: 角への手があれば優先する
+        playerMoves.sort((a, b) => {
+          // 角なら優先
+          const isCornerA = (a.row === 0 || a.row === 7) && (a.col === 0 || a.col === 7);
+          const isCornerB = (b.row === 0 || b.row === 7) && (b.col === 0 || b.col === 7);
+          if (isCornerA && !isCornerB) return -1;
+          if (!isCornerA && isCornerB) return 1;
+          return 0;
+        });
+
+        for (let move of playerMoves) {
           let newBoard = applyMove(boardState, move, player);
-          let result = alphaBeta(newBoard, opponent, depth - 1, alpha, beta, false); // 相手(最小化)のターンへ
+          let result = alphaBeta(newBoard, opponent, depth - 1, alpha, beta, false);
           if (result.score > maxEval) {
             maxEval = result.score;
             bestMove = move;
           }
-          // ★★★ 同点の場合の処理 (オプション: 例えば乱数で上書きするなど) ★★★
-          // else if (result.score === maxEval && Math.random() < 0.3) { // 30%の確率で同点の手を採用
-          //    bestMove = move;
-          //}
           alpha = Math.max(alpha, maxEval);
-          if (beta <= alpha) {
-            break; // Betaカット
-          }
+          if (beta <= alpha) break;
         }
         return { score: maxEval, move: bestMove };
-      } else { // 相手のターン (最小化)
+      } else {
         let minEval = Infinity;
-        // ★★★ 手をシャッフル (オプション) ★★★
-        // validMoves.sort(() => Math.random() - 0.5);
-        for (let move of validMoves) {
+        // 相手も最善を尽くすと仮定
+        playerMoves.sort((a, b) => {
+          const isCornerA = (a.row === 0 || a.row === 7) && (a.col === 0 || a.col === 7);
+          const isCornerB = (b.row === 0 || b.row === 7) && (b.col === 0 || b.col === 7);
+          if (isCornerA && !isCornerB) return -1;
+          if (!isCornerA && isCornerB) return 1;
+          return 0;
+        });
+
+        for (let move of playerMoves) {
           let newBoard = applyMove(boardState, move, player);
-          let result = alphaBeta(newBoard, opponent, depth - 1, alpha, beta, true); // 相手(最大化)のターンへ
+          let result = alphaBeta(newBoard, opponent, depth - 1, alpha, beta, true);
           if (result.score < minEval) {
             minEval = result.score;
-            bestMove = move; // プレイヤーの手番でも記録するが、最終的には使わない
+            bestMove = move;
           }
-          // ★★★ 同点の場合の処理 (オプション) ★★★
-          // else if (result.score === minEval && Math.random() < 0.3) {
-          //     bestMove = move;
-          // }
           beta = Math.min(beta, minEval);
-          if (beta <= alpha) {
-            break; // Alphaカット
-          }
+          if (beta <= alpha) break;
         }
         return { score: minEval, move: bestMove };
       }
     }
 
-    // AlphaBeta探索の開始関数
     function alphaBetaDecision(boardState, player, depth) {
-      // 探索開始時のplayerが最大化プレイヤー
       return alphaBeta(boardState, player, depth, -Infinity, Infinity, true);
     }
 
